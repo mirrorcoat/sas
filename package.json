@@ -1,0 +1,20 @@
+{
+  "name": "steam-auto-seller",
+  "version": "1.0.0",
+  "description": "Automatically list Steam trading cards on the Community Market at the lowest asking price",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "sell": "node src/index.js",
+    "sell:dry": "node src/index.js --dry-run",
+    "cancel-all": "node src/index.js --cancel-all",
+    "cancel-cards": "node src/index.js --cancel-cards",
+    "relist": "node src/index.js --cancel-and-relist",
+    "relist:dry": "node src/index.js --cancel-and-relist --dry-run"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}

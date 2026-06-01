@@ -1,0 +1,23 @@
+{
+  "steamId": "YOUR_64BIT_STEAM_ID",
+  "sessionid": "YOUR_SESSION_ID_COOKIE",
+  "steamLoginSecure": "YOUR_STEAM_LOGIN_SECURE_COOKIE",
+
+  "priceThreshold": 0.50,
+  "minListingPrice": 0.03,
+
+  "sellStrategy": "match_lowest",
+
+  "dryRun": true,
+
+  "delayBetweenRequestsMs": 5000,
+  "delayBetweenPriceChecksMs": 3500,
+  "minRequestGapMs": 1000,
+  "maxRetries": 5,
+  "retryBaseDelayMs": 30000,
+  "batchSize": 20,
+  "batchPauseMs": 60000,
+
+  "skipCardNames": [],
+  "skipAppIds": []
+}

@@ -5,7 +5,7 @@
 
 import { loadConfig } from './config.js';
 import { SteamClient } from './steam-client.js';
-import { sleep, parsePriceToCents, formatCents, log } from './utils.js';
+import { sleep, parsePriceToCents, formatCents, log, buyerPriceToReceivePrice, calculateFees } from './utils.js';
 import { createInterface } from 'readline';
 
 // ── CLI mode detection ──────────────────────────────────
@@ -228,6 +228,7 @@ async function runSell(client, cfg) {
   log.info(`Price threshold:  ${formatCents(thresholdCents)} (skip cards above this)`);
   log.info(`Min listing price: ${formatCents(minCents)}`);
   log.info(`Sell strategy:     ${strategyLabel[strategy] || strategy}`);
+  log.info(`Price cache TTL:   ${(cfg.priceCacheTtlMs / 1000).toFixed(0)}s`);
   log.info(`Dry run:           ${cfg.dryRun ? 'YES (no actual listings)' : 'NO — will list items!'}`);
   if (cfg.skipCardNames?.length) {
     log.info(`Skip names:        ${cfg.skipCardNames.join(', ')}`);
@@ -275,7 +276,7 @@ async function runSell(client, cfg) {
   // ── Step 2: Check real market order book ──────────────
   log.header('Step 2: Checking Market Order Book');
 
-  const toSell = [];    // { marketHashName, assetId, priceCents }
+  const toSell = [];    // { marketHashName, assetId, buyerPriceCents, receiveCents }
   const toSkip = [];    // { marketHashName, reason }
   const noPrice = [];   // cards without price data
 
@@ -296,13 +297,15 @@ async function runSell(client, cfg) {
       continue;
     }
 
-    if (idx > 1) {
+    const cachedMarketData = client.getCachedMarketData?.(name);
+
+    if (idx > 1 && !cachedMarketData) {
       await sleep(cfg.delayBetweenPriceChecksMs);
     }
 
     let marketData;
     try {
-      marketData = await client.getMarketData(name);
+      marketData = cachedMarketData ?? await client.getMarketData(name);
     } catch (e) {
       log.warn(`[${idx}/${priceGroups.size}] Failed to get price for "${name}": ${e.message}`);
       noPrice.push({ marketHashName: name, count: group.count });
@@ -362,11 +365,20 @@ async function runSell(client, cfg) {
         reason: `${formatCents(priceCents)} below min ${formatCents(minCents)}`,
       });
     } else {
-      log.ok(`${tag} ${qty} ${name} — ${priceSource} → WILL LIST`);
+      const buyerPriceCents = priceCents;
+      const receiveCents = buyerPriceToReceivePrice(buyerPriceCents);
+      const cacheLabel = marketData.cacheHit ? ' [cache]' : '';
+
+      log.ok(`${tag} ${qty} ${name} — ${priceSource}${cacheLabel} → WILL LIST`);
       for (const assetId of group.assetIds) {
-        toSell.push({ marketHashName: name, assetId, priceCents });
+        toSell.push({ marketHashName: name, assetId, buyerPriceCents, receiveCents });
       }
     }
+  }
+
+  const cacheStats = client.getPriceCacheStats?.();
+  if (cacheStats && (cacheStats.hits > 0 || cacheStats.misses > 0)) {
+    log.info(`Price cache:       ${cacheStats.hits} hits, ${cacheStats.misses} live fetches`);
   }
 
   // ── Summary before listing ────────────────────────────
@@ -383,9 +395,10 @@ async function runSell(client, cfg) {
   console.log(`  No price data:          ${C.dim}${noPriceCount}${C.reset}`);
 
   if (sellCount > 0) {
-    const totalRevenue = toSell.reduce((a, b) => a + b.priceCents, 0);
-    console.log(`  Total listing value:    ${formatCents(totalRevenue)}`);
-    console.log(`  Est. you'll receive:    ~${formatCents(Math.round(totalRevenue * 0.85))} (after ~15% fees)`);
+    const totalBuyerValue = toSell.reduce((a, b) => a + b.buyerPriceCents, 0);
+    const totalReceive = toSell.reduce((a, b) => a + b.receiveCents, 0);
+    console.log(`  Total listing value:    ${formatCents(totalBuyerValue)}`);
+    console.log(`  Est. you'll receive:    ${formatCents(totalReceive)} (after Steam + publisher fees)`);
   }
 
   if (sellCount === 0) {
@@ -404,7 +417,7 @@ async function runSell(client, cfg) {
   console.log();
   const confirmed = await askConfirm(
     `List ${sellCount} cards? Total value ~${formatCents(
-      toSell.reduce((a, b) => a + b.priceCents, 0)
+      toSell.reduce((a, b) => a + b.buyerPriceCents, 0)
     )}. [y/N] `
   );
 
@@ -422,7 +435,7 @@ async function runSell(client, cfg) {
   const batchPauseMs = cfg.batchPauseMs ?? 60_000;
 
   for (let i = 0; i < toSell.length; i++) {
-    const { marketHashName, assetId, priceCents } = toSell[i];
+    const { marketHashName, assetId, buyerPriceCents, receiveCents } = toSell[i];
 
     // Batch pause
     if (i > 0 && i % batchSize === 0) {
@@ -440,10 +453,11 @@ async function runSell(client, cfg) {
     const tag = `[${i + 1}/${toSell.length}]`;
 
     try {
-      const result = await client.sellItem(assetId, priceCents);
+      // sellItem's price param = what seller RECEIVES, not listing price
+      const result = await client.sellItem(assetId, receiveCents);
 
       if (result.success) {
-        log.ok(`${tag} Listed "${marketHashName}" for ${formatCents(priceCents)}`);
+        log.ok(`${tag} Listed "${marketHashName}" at ${formatCents(buyerPriceCents)} (receive ${formatCents(receiveCents)})`);
         listed++;
       } else {
         const errMsg = result.message || result.Error || JSON.stringify(result);

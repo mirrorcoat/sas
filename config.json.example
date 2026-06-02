@@ -10,13 +10,15 @@
 
   "dryRun": true,
 
-  "delayBetweenRequestsMs": 5000,
-  "delayBetweenPriceChecksMs": 3500,
-  "minRequestGapMs": 1000,
-  "maxRetries": 5,
-  "retryBaseDelayMs": 30000,
+  "delayBetweenRequestsMs": 10000,
+  "delayBetweenPriceChecksMs": 8000,
+  "minRequestGapMs": 5000,
+  "maxRetries": 2,
+  "retryBaseDelayMs": 60000,
   "batchSize": 20,
   "batchPauseMs": 60000,
+  "priceCacheTtlMs": 300000,
+  "priceCacheFile": ".steam-market-price-cache.json",
 
   "skipCardNames": [],
   "skipAppIds": []

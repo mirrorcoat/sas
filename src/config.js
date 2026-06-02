@@ -20,6 +20,8 @@ import { resolve } from 'path';
  * @property {number} retryBaseDelayMs
  * @property {number} batchSize
  * @property {number} batchPauseMs
+ * @property {number} priceCacheTtlMs
+ * @property {string} priceCacheFile
  * @property {string[]} skipCardNames       // partial match (case-insensitive)
  * @property {number[]} skipAppIds
  */
@@ -36,13 +38,15 @@ const DEFAULTS = {
   dryRun: false,
 
   // Rate limiting — Steam is aggressive, these are safe defaults
-  delayBetweenRequestsMs: 5000,     // gap between sellItem calls
-  delayBetweenPriceChecksMs: 3500,   // gap between priceoverview calls
-  minRequestGapMs: 1000,             // absolute minimum between ANY request
-  maxRetries: 5,                     // retries on 429 before giving up
-  retryBaseDelayMs: 30_000,          // base delay doubles each retry (30s → 60s → 120s…)
+  delayBetweenRequestsMs: 10_000,    // gap between sellItem calls
+  delayBetweenPriceChecksMs: 8_000,  // gap between market price lookups
+  minRequestGapMs: 5_000,            // absolute minimum between ANY request
+  maxRetries: 2,                     // retries on 429 before giving up
+  retryBaseDelayMs: 60_000,          // base backoff delay (60s → 120s → 240s…)
   batchSize: 20,                     // pause for a breather every N listings
   batchPauseMs: 60_000,              // how long to pause between batches (60s)
+  priceCacheTtlMs: 300_000,          // reuse market price lookups for 5 minutes
+  priceCacheFile: '.steam-market-price-cache.json',
 
   skipCardNames: [],
   skipAppIds: [],

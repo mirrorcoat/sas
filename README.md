@@ -12,7 +12,8 @@ Automatically list your Steam trading cards on the Community Market at the curre
 - 🔄 **Cancel & re-list** — wipe old listings and relist at current prices in one command
 - 🔎 **Dry-run mode** — preview everything before committing
 - 📊 **Fee estimation** — shows what you'll actually receive after Steam's ~15% cut
-- ⏱️ **Rate-limited with 429 retry** — exponential backoff keeps Steam happy
+- ⏱️ **Rate-limited with 429 retry** — honors `Retry-After` and applies a shared cooldown
+- 🧠 **TTL price cache** — reuses recent card prices to avoid repeated slow lookups
 - 🛡️ **No external dependencies** — runs on built-in Node.js 18+ fetch
 
 ## Prerequisites
@@ -64,13 +65,15 @@ Edit `config.json`:
 
   "dryRun": true,
 
-  "delayBetweenRequestsMs": 5000,
-  "delayBetweenPriceChecksMs": 3500,
-  "minRequestGapMs": 1000,
-  "maxRetries": 5,
-  "retryBaseDelayMs": 30000,
+  "delayBetweenRequestsMs": 10000,
+  "delayBetweenPriceChecksMs": 8000,
+  "minRequestGapMs": 5000,
+  "maxRetries": 2,
+  "retryBaseDelayMs": 60000,
   "batchSize": 20,
   "batchPauseMs": 60000,
+  "priceCacheTtlMs": 300000,
+  "priceCacheFile": ".steam-market-price-cache.json",
 
   "skipCardNames": [],
   "skipAppIds": []
@@ -151,13 +154,15 @@ npm run relist:dry    # preview cancel + re-list
 | `minListingPrice`           | `0.03`           | Don't list cards below this price (USD)                           |
 | `sellStrategy`              | `"match_lowest"` | Pricing strategy (see below)                                      |
 | `dryRun`                    | `false`          | Preview mode — no actual listings or cancellations                |
-| `delayBetweenRequestsMs`    | `5000`           | Delay between sell/cancel requests (ms)                           |
-| `delayBetweenPriceChecksMs` | `3500`           | Delay between price lookups (ms)                                  |
-| `minRequestGapMs`           | `1000`           | Hard minimum between any request (ms)                             |
-| `maxRetries`                | `5`              | Retries on 429 before giving up                                   |
-| `retryBaseDelayMs`          | `30000`          | Base backoff delay — doubles each retry (30s → 60s → 120s…)      |
+| `delayBetweenRequestsMs`    | `10000`          | Delay between sell/cancel requests (ms)                           |
+| `delayBetweenPriceChecksMs` | `8000`           | Delay between market price lookups (ms)                           |
+| `minRequestGapMs`           | `5000`           | Hard minimum between any request (ms)                             |
+| `maxRetries`                | `2`              | Retries on 429 before giving up                                   |
+| `retryBaseDelayMs`          | `60000`          | Base backoff delay — doubles each retry (60s → 120s → 240s…)     |
 | `batchSize`                 | `20`             | Pause for a breather every N operations                           |
 | `batchPauseMs`              | `60000`          | How long to pause between batches (60s)                           |
+| `priceCacheTtlMs`           | `300000`         | Reuse market prices fetched within this TTL (5 minutes)           |
+| `priceCacheFile`            | `".steam-market-price-cache.json"` | JSON file used for persistent market price caching |
 | `skipCardNames`             | `[]`             | Skip cards whose name contains any of these strings               |
 | `skipAppIds`                | `[]`             | Skip cards from these Steam app IDs                               |
 
@@ -202,6 +207,7 @@ The tool uses Steam's `itemordershistogram` endpoint — the **real order book**
 1. **Fetches your inventory** using the Steam Web API (context 6 = Steam items)
 2. **Filters** for marketable trading cards only (ignores backgrounds, emoticons, etc.)
 3. **Looks up** the real order book for each unique card type
+   - Reuses cached price data when the same card was fetched recently
 4. **Skips** any card priced above your threshold (protects valuable cards)
 5. **Lists** qualifying cards at the price determined by your `sellStrategy`
 6. Shows a **summary** with total listings, estimated revenue after fees, and any failures
@@ -224,7 +230,7 @@ This tool uses the same web APIs that the Steam Community Market page uses in yo
 - Keep `delayBetweenRequestsMs` at 5000ms or higher
 - Don't run the tool multiple times simultaneously
 - Don't try to list thousands of items in one go
-- If you hit 429s, bump `delayBetweenPriceChecksMs` to 5000+
+- If you hit 429s, avoid repeated reruns and consider increasing the delays further
 
 ### My cookies expired!
 

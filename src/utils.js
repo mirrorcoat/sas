@@ -29,6 +29,48 @@ export function formatCents(cents) {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
+/**
+ * Steam Market fee calculation.
+ *
+ * sellitem's `price` param = what the SELLER receives (not the listing/buyer price).
+ * Steam adds fees on top: Steam fee (5%) + publisher fee (typically 10%).
+ * Fees are calculated as floor(receive * pct) with a minimum of 1 cent each.
+ *
+ *   buyer_price = receive + floor(receive * steam_pct) + floor(receive * pub_pct)
+ *
+ * @param {number} receiveCents  — what the seller receives
+ * @param {number} steamFeePct   — e.g. 0.05
+ * @param {number} pubFeePct     — e.g. 0.10
+ * @returns {{ receive: number, steamFee: number, pubFee: number, buyerPrice: number }}
+ */
+export function calculateFees(receiveCents, steamFeePct = 0.05, pubFeePct = 0.10) {
+  const steamFee = Math.max(1, Math.floor(receiveCents * steamFeePct));
+  const pubFee = Math.max(1, Math.floor(receiveCents * pubFeePct));
+  const buyerPrice = receiveCents + steamFee + pubFee;
+  return { receive: receiveCents, steamFee, pubFee, buyerPrice };
+}
+
+/**
+ * Reverse fee calculation: given a desired buyer/listing price,
+ * find the receive price that produces it.
+ *
+ * Iterates downward from buyerPrice - 1 until we find a receive price
+ * whose fees sum to exactly match the target buyer price.
+ *
+ * @param {number} buyerPriceCents — the listing price the buyer should see
+ * @param {number} steamFeePct
+ * @param {number} pubFeePct
+ * @returns {number} receiveCents — pass this to sellitem's `price` param
+ */
+export function buyerPriceToReceivePrice(buyerPriceCents, steamFeePct = 0.05, pubFeePct = 0.10) {
+  for (let receive = buyerPriceCents - 1; receive >= 1; receive--) {
+    const { buyerPrice } = calculateFees(receive, steamFeePct, pubFeePct);
+    if (buyerPrice === buyerPriceCents) return receive;
+    if (buyerPrice < buyerPriceCents) return receive; // closest without exceeding
+  }
+  return 1;
+}
+
 /** ANSI color helpers */
 const C = {
   reset: '\x1b[0m',
